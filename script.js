@@ -10,6 +10,41 @@
 const $ = (selector, ambito = document) => ambito.querySelector(selector);
 const $$ = (selector, ambito = document) => [...ambito.querySelectorAll(selector)];
 
+/* Muestra un aviso (error o éxito) al inicio de un formulario.
+   Se crea con createElement y se reemplaza el anterior si ya existía. */
+function mostrarAviso(formulario, texto, tipo = "error") {
+    let aviso = $(".aviso", formulario);
+    if (!aviso) {
+        aviso = document.createElement("div");
+        aviso.className = "aviso";
+        aviso.setAttribute("role", "alert");
+        formulario.prepend(aviso);
+    }
+    aviso.className = "aviso aviso-" + tipo;
+    aviso.textContent = texto;
+}
+
+function quitarAviso(formulario) {
+    const aviso = $(".aviso", formulario);
+    if (aviso) aviso.remove();
+}
+
+/* Marca un campo como inválido, lo enfoca y devuelve false (para usar con return) */
+function marcarInvalido(formulario, campo, texto) {
+    $$(".invalido", formulario).forEach((c) => c.classList.remove("invalido"));
+    campo.classList.add("invalido");
+    mostrarAviso(formulario, texto, "error");
+    campo.focus();
+    return false;
+}
+
+/* Al escribir o cambiar un campo se limpia su marca de error */
+function limpiarInvalidoAlEscribir(formulario) {
+    ["input", "change"].forEach((tipo) =>
+        formulario.addEventListener(tipo, (evento) => evento.target.classList.remove("invalido"))
+    );
+}
+
 /* ===================================================== 
    1. INICIO DE SESIÓN (inicio-sesion.html)
    Valida: correo no vacío y con formato válido, contraseña de mínimo 6 caracteres.
@@ -127,6 +162,33 @@ function iniciarFacturacion() {
             evento.target.closest(".linea").remove();
             recalcular();
         }
+    });
+
+    // Validaciones al guardar la factura
+    limpiarInvalidoAlEscribir(formulario);
+    formulario.addEventListener("submit", (evento) => {
+        evento.preventDefault();
+        const paciente = $("#f-paciente");
+        const fecha = $("#f-fecha");
+        const lineas = $$(".linea", cuerpo);
+        const sinTratamiento = lineas.find((l) => $("select", l).value === "");
+
+        if (paciente.value.trim() === "") return marcarInvalido(formulario, paciente, "Indica el paciente de la factura.");
+        if (fecha.value === "") return marcarInvalido(formulario, fecha, "Selecciona la fecha de emisión.");
+        if (sinTratamiento) return marcarInvalido(formulario, $("select", sinTratamiento), "Selecciona un tratamiento en cada línea o quita la línea vacía.");
+        if (lineas.some((l) => Number($("[name='cantidad[]']", l).value) < 1)) {
+            return marcarInvalido(formulario, $("[name='cantidad[]']", lineas.find((l) => Number($("[name='cantidad[]']", l).value) < 1)), "La cantidad mínima es 1.");
+        }
+
+        $$(".invalido", formulario).forEach((c) => c.classList.remove("invalido"));
+        mostrarAviso(formulario, "Factura válida. Total a cobrar: " + textoTotal.textContent + ".", "exito");
+    });
+
+    // Al limpiar el formulario (botón "Nueva") se deja una sola línea y se recalcula
+    formulario.addEventListener("reset", () => {
+        $$(".linea", cuerpo).slice(1).forEach((l) => l.remove());
+        quitarAviso(formulario);
+        setTimeout(recalcular, 0);
     });
 
     recalcular();
