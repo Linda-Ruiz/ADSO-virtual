@@ -88,7 +88,12 @@ function iniciarFacturacion() {
             subtotal += subtotalLinea;
         });
 
-        const descuento = Number(campoDescuento.value) || 0;
+        // El descuento no puede ser negativo ni mayor al subtotal (el total nunca baja de 0)
+        let descuento = Math.max(Number(campoDescuento.value) || 0, 0);
+        if (descuento > subtotal) {
+            descuento = subtotal;
+            campoDescuento.value = subtotal;
+        }
         textoSubtotal.textContent = formatoPesos(subtotal);
         textoTotal.textContent = formatoPesos(subtotal - descuento);
     }
