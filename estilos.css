@@ -1265,3 +1265,32 @@ a:focus-visible {
     border-color: #f43f5e;
     background: #fff1f2;
 }
+
+/* Barra de filtros sobre las tablas (citas, tratamientos) */
+.filtros {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 12px;
+    font-size: 13px;
+    color: #475569;
+}
+
+.filtros select,
+.filtros input {
+    background: #ffffff;
+    border: 1px solid #e2e8f0;
+    border-radius: 8px;
+    padding: 8px 12px;
+    font-size: 13px;
+    font-family: inherit;
+    color: #475569;
+}
+
+.calendar .day {
+    cursor: pointer;
+}
+
+tr[hidden] {
+    display: none;
+}
