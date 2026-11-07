@@ -432,10 +432,110 @@ function iniciarTratamientos() {
     filtrar();
 }
 
+/* =====================================================
+   5. PACIENTES (pacientes.html)
+   - Busca en la tabla por nombre o documento (al escribir y con el botón)
+   - Calcula la edad a partir de la fecha de nacimiento
+   - Valida el formulario y agrega el paciente a la tabla
+   BD: pacientes (INSERT); la edad NO se guarda, se calcula
+   ===================================================== */
+function iniciarPacientes() {
+    const formulario = $("#form-paciente");
+    if (!formulario) return;
+
+    const cuerpo = $(".tabla-pacientes tbody");
+    const buscador = $("#buscar-paciente");
+    const regexEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+    // Búsqueda
+    function buscar() {
+        const texto = buscador.value.trim().toLowerCase();
+        $$("tr", cuerpo).forEach((fila) => {
+            const nombre = fila.children[0].textContent.toLowerCase();
+            const documento = fila.children[1].textContent.toLowerCase();
+            fila.hidden = !(nombre.includes(texto) || documento.includes(texto));
+        });
+    }
+    buscador.addEventListener("input", buscar);
+    $(".busqueda button").addEventListener("click", buscar);
+
+    // Edad
+    const nacimiento = $("#p-nacimiento");
+    const edad = $("#p-edad");
+    nacimiento.addEventListener("change", () => {
+        if (!nacimiento.value) { edad.value = ""; return; }
+        const hoy = new Date();
+        const nac = new Date(nacimiento.value);
+        let anios = hoy.getFullYear() - nac.getFullYear();
+        const faltaCumple = hoy.getMonth() < nac.getMonth() || (hoy.getMonth() === nac.getMonth() && hoy.getDate() < nac.getDate());
+        if (faltaCumple) anios--;
+        edad.value = anios >= 0 ? anios : "";
+    });
+
+    // Validar y agregar
+    limpiarInvalidoAlEscribir(formulario);
+    formulario.addEventListener("submit", (evento) => {
+        evento.preventDefault();
+        const nombres = $("#p-nombres");
+        const apellidos = $("#p-apellidos");
+        const tipoDoc = $("#p-tipo-doc");
+        const documento = $("#p-documento");
+        const email = $("#p-email");
+        const telefono = $("#p-telefono");
+        const acepta = $("#p-acepta");
+
+        if (nombres.value.trim() === "") return marcarInvalido(formulario, nombres, "Escribe los nombres del paciente.");
+        if (apellidos.value.trim() === "") return marcarInvalido(formulario, apellidos, "Escribe los apellidos del paciente.");
+        if (tipoDoc.value === "") return marcarInvalido(formulario, tipoDoc, "Selecciona el tipo de documento.");
+        if (!/^\d{5,20}$/.test(documento.value.trim())) return marcarInvalido(formulario, documento, "El documento debe tener solo números (mínimo 5).");
+        if (nacimiento.value === "") return marcarInvalido(formulario, nacimiento, "Indica la fecha de nacimiento.");
+        if (edad.value === "") return marcarInvalido(formulario, nacimiento, "La fecha de nacimiento no puede ser futura.");
+        if (email.value.trim() !== "" && !regexEmail.test(email.value.trim())) return marcarInvalido(formulario, email, "El correo no tiene un formato válido.");
+        if (telefono.value.trim() !== "" && !/^\d{7,15}$/.test(telefono.value.trim())) return marcarInvalido(formulario, telefono, "El teléfono debe tener entre 7 y 15 números.");
+        if (!acepta.checked) return marcarInvalido(formulario, acepta, "Debe aceptarse el tratamiento de datos personales.");
+
+        // Evita registrar dos veces el mismo documento
+        const repetido = $$("tr", cuerpo).some((f) => f.children[1].textContent === documento.value.trim());
+        if (repetido) return marcarInvalido(formulario, documento, "Ya existe un paciente con ese documento.");
+
+        const fila = document.createElement("tr");
+        const hoy = new Date().toLocaleDateString("es-CO");
+        [
+            `${nombres.value.trim()} ${apellidos.value.trim()}`,
+            documento.value.trim(),
+            telefono.value.trim() || "—",
+            email.value.trim() || "—",
+            hoy,
+        ].forEach((texto) => {
+            const td = document.createElement("td");
+            td.textContent = texto;
+            fila.appendChild(td);
+        });
+        const activo = $("#p-estado").value === "Activo";
+        fila.insertAdjacentHTML("beforeend", `
+            <td><span class="badge ${activo ? "badge-activo" : "badge-inactivo"}">${activo ? "Activo" : "Inactivo"}</span></td>
+            <td class="acciones-tabla"><button class="editar" type="button">Editar</button><button class="eliminar" type="button">Eliminar</button></td>`);
+        cuerpo.prepend(fila);
+
+        formulario.reset();
+        mostrarAviso(formulario, "Paciente registrado correctamente.", "exito");
+    });
+
+    // Eliminar fila (con confirmación)
+    cuerpo.addEventListener("click", (evento) => {
+        if (evento.target.matches(".eliminar") && confirm("¿Eliminar este paciente de la lista?")) {
+            evento.target.closest("tr").remove();
+        }
+    });
+
+    formulario.addEventListener("reset", () => { quitarAviso(formulario); edad.value = ""; });
+}
+
 /* ---------- Arranque ---------- */
 document.addEventListener("DOMContentLoaded", () => {
     iniciarLogin();
     iniciarFacturacion();
     iniciarCitas();
     iniciarTratamientos();
+    iniciarPacientes();
 });
