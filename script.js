@@ -58,7 +58,77 @@ function iniciarLogin() {
     );
 }
 
+/* =====================================================
+   2. FACTURACIÓN (facturacion.html)
+   Cada línea: cantidad x precio unitario (data-precio del tratamiento).
+   Se recalculan subtotales, subtotal general y total.
+   BD: el servidor debe recalcular todo antes de guardar en facturas / factura_detalle.
+   ===================================================== */
+function formatoPesos(valor) {
+    return "$" + Math.round(valor).toLocaleString("es-CO");
+}
+
+function iniciarFacturacion() {
+    const formulario = $("#form-factura");
+    if (!formulario) return;
+
+    const cuerpo = $("#detalle-factura tbody");
+    const campoDescuento = $("#descuento");
+    const textoSubtotal = $("#resumen-subtotal");
+    const textoTotal = $("#resumen-total");
+
+    function recalcular() {
+        let subtotal = 0;
+
+        $$(".linea", cuerpo).forEach((linea) => {
+            const cantidad = Number($("[name='cantidad[]']", linea).value) || 0;
+            const precio = Number($("[name='precio_unitario[]']", linea).value) || 0;
+            const subtotalLinea = cantidad * precio;
+            $(".subtotal-linea", linea).textContent = formatoPesos(subtotalLinea);
+            subtotal += subtotalLinea;
+        });
+
+        const descuento = Number(campoDescuento.value) || 0;
+        textoSubtotal.textContent = formatoPesos(subtotal);
+        textoTotal.textContent = formatoPesos(subtotal - descuento);
+    }
+
+    // Al elegir un tratamiento se carga su precio; al cambiar la cantidad se recalcula
+    cuerpo.addEventListener("change", (evento) => {
+        if (evento.target.matches("select")) {
+            const linea = evento.target.closest(".linea");
+            const opcion = evento.target.selectedOptions[0];
+            $("[name='precio_unitario[]']", linea).value = opcion.dataset.precio || 0;
+        }
+        recalcular();
+    });
+    cuerpo.addEventListener("input", recalcular);
+    campoDescuento.addEventListener("input", recalcular);
+
+    // Agregar línea: se clona la primera y se deja en blanco
+    $("#btn-agregar-linea").addEventListener("click", () => {
+        const nueva = $(".linea", cuerpo).cloneNode(true);
+        $("select", nueva).selectedIndex = 0;
+        $("[name='cantidad[]']", nueva).value = 1;
+        $("[name='precio_unitario[]']", nueva).value = 0;
+        cuerpo.appendChild(nueva);
+        recalcular();
+    });
+
+    // Quitar línea (siempre debe quedar al menos una)
+    cuerpo.addEventListener("click", (evento) => {
+        if (!evento.target.matches(".quitar-linea")) return;
+        if ($$(".linea", cuerpo).length > 1) {
+            evento.target.closest(".linea").remove();
+            recalcular();
+        }
+    });
+
+    recalcular();
+}
+
 /* ---------- Arranque ---------- */
 document.addEventListener("DOMContentLoaded", () => {
     iniciarLogin();
+    iniciarFacturacion();
 });
