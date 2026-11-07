@@ -194,8 +194,157 @@ function iniciarFacturacion() {
     recalcular();
 }
 
+/* =====================================================
+   3. CITAS (citas.html)
+   - Valida el formulario (campos, horas, fecha no pasada)
+   - Agrega la cita a la tabla, permite editar y cancelar
+   - Filtra la tabla por estado y selecciona días del calendario
+   BD: citas (INSERT / UPDATE estado = 'Cancelada')
+   ===================================================== */
+function claseEstado(estado) {
+    // "No asistió" -> estado-noasistio (coincide con estilos.css)
+    return "estado-" + estado.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/\s+/g, "");
+}
+
+function iniciarCitas() {
+    const formulario = $("#form-cita");
+    if (!formulario) return;
+
+    const cuerpo = $("table.citas tbody");
+    const filtro = $("#filtro-estado");
+    const botonEnviar = $("button[type='submit']", formulario);
+    let filaEnEdicion = null;
+
+    // No se permiten citas en fechas pasadas
+    const hoy = new Date();
+    const hoyTexto = `${hoy.getFullYear()}-${String(hoy.getMonth() + 1).padStart(2, "0")}-${String(hoy.getDate()).padStart(2, "0")}`;
+    $("#fecha").min = hoyTexto;
+
+    const textoSeleccionado = (select) => select.selectedOptions[0].textContent;
+
+    function crearCelda(texto, clase) {
+        const td = document.createElement("td");
+        td.textContent = texto;
+        if (clase) td.className = clase;
+        return td;
+    }
+
+    function crearFila(datos) {
+        const tr = document.createElement("tr");
+        tr.append(
+            crearCelda(`${datos.inicio} – ${datos.fin}`),
+            crearCelda(datos.paciente),
+            crearCelda(datos.tratamiento),
+            crearCelda(datos.estado, claseEstado(datos.estado))
+        );
+        const acciones = document.createElement("td");
+        acciones.innerHTML = `<div class="acciones">
+            <button class="btn-editar" type="button">Editar</button>
+            <button class="btn-cancelar" type="button">Cancelar</button></div>`;
+        tr.appendChild(acciones);
+        return tr;
+    }
+
+    function limpiarFormulario() {
+        filaEnEdicion = null;
+        botonEnviar.textContent = "Agendar cita";
+        formulario.reset();
+    }
+
+    formulario.addEventListener("submit", (evento) => {
+        evento.preventDefault();
+        const paciente = $("#paciente");
+        const tratamiento = $("#tratamiento");
+        const profesional = $("#profesional");
+        const fecha = $("#fecha");
+        const inicio = $("#hora-inicio");
+        const fin = $("#hora-fin");
+        const estado = $("#estado");
+
+        if (paciente.value.trim().length < 3) return marcarInvalido(formulario, paciente, "Escribe el nombre o documento del paciente (mínimo 3 caracteres).");
+        if (tratamiento.value === "") return marcarInvalido(formulario, tratamiento, "Selecciona un tratamiento.");
+        if (profesional.value === "") return marcarInvalido(formulario, profesional, "Selecciona un profesional.");
+        if (fecha.value === "") return marcarInvalido(formulario, fecha, "Selecciona la fecha de la cita.");
+        if (fecha.value < hoyTexto && !filaEnEdicion) return marcarInvalido(formulario, fecha, "La fecha no puede estar en el pasado.");
+        if (inicio.value === "") return marcarInvalido(formulario, inicio, "Indica la hora de inicio.");
+        if (fin.value === "") return marcarInvalido(formulario, fin, "Indica la hora de fin.");
+        if (fin.value <= inicio.value) return marcarInvalido(formulario, fin, "La hora de fin debe ser posterior a la de inicio.");
+
+        const nueva = crearFila({
+            inicio: inicio.value,
+            fin: fin.value,
+            paciente: paciente.value.trim(),
+            tratamiento: textoSeleccionado(tratamiento),
+            estado: estado.value,
+        });
+
+        if (filaEnEdicion) {
+            filaEnEdicion.replaceWith(nueva);
+            mostrarAviso(formulario, "Cita actualizada correctamente.", "exito");
+        } else {
+            cuerpo.appendChild(nueva);
+            mostrarAviso(formulario, "Cita agendada correctamente.", "exito");
+        }
+        limpiarFormulario();
+        $$(".invalido", formulario).forEach((c) => c.classList.remove("invalido"));
+        aplicarFiltro();
+    });
+
+    limpiarInvalidoAlEscribir(formulario);
+
+    // Editar y cancelar (delegación de eventos sobre el tbody)
+    cuerpo.addEventListener("click", (evento) => {
+        const fila = evento.target.closest("tr");
+        if (!fila) return;
+
+        if (evento.target.matches(".btn-cancelar")) {
+            if (!confirm("¿Cancelar esta cita?")) return;
+            const celdaEstado = fila.children[3];
+            celdaEstado.textContent = "Cancelada";
+            celdaEstado.className = claseEstado("Cancelada");
+            $$("button", fila).forEach((b) => (b.disabled = true));
+            aplicarFiltro();
+        }
+
+        if (evento.target.matches(".btn-editar")) {
+            const [horas, pacienteTxt, tratamientoTxt, estadoTxt] = [...fila.children].map((td) => td.textContent.trim());
+            const [inicio, fin] = horas.split("–").map((h) => h.trim());
+            $("#paciente").value = pacienteTxt;
+            const opcion = [...$("#tratamiento").options].find((o) => o.textContent === tratamientoTxt);
+            $("#tratamiento").value = opcion ? opcion.value : "";
+            $("#hora-inicio").value = inicio;
+            $("#hora-fin").value = fin;
+            $("#estado").value = estadoTxt;
+            filaEnEdicion = fila;
+            botonEnviar.textContent = "Guardar cambios";
+            mostrarAviso(formulario, "Editando cita de " + pacienteTxt + ". Completa fecha y profesional y guarda.", "exito");
+            formulario.scrollIntoView({ behavior: "smooth" });
+        }
+    });
+
+    // Filtro por estado
+    function aplicarFiltro() {
+        if (!filtro) return;
+        const elegido = filtro.value;
+        $$("tr", cuerpo).forEach((fila) => {
+            const estado = fila.children[3].textContent.trim();
+            fila.hidden = elegido !== "" && estado !== elegido;
+        });
+    }
+    if (filtro) filtro.addEventListener("change", aplicarFiltro);
+
+    // Calendario: al hacer clic se selecciona el día
+    $(".calendar tbody").addEventListener("click", (evento) => {
+        const dia = evento.target.closest(".day");
+        if (!dia) return;
+        $$(".calendar .day.selected").forEach((d) => d.classList.remove("selected"));
+        dia.classList.add("selected");
+    });
+}
+
 /* ---------- Arranque ---------- */
 document.addEventListener("DOMContentLoaded", () => {
     iniciarLogin();
     iniciarFacturacion();
+    iniciarCitas();
 });
