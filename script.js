@@ -342,9 +342,100 @@ function iniciarCitas() {
     });
 }
 
+/* =====================================================
+   4. TRATAMIENTOS (tratamientos.html)
+   - Filtra la tabla por texto y por categoría
+   - Activa / desactiva un tratamiento con el botón de la fila
+   - Valida el formulario y agrega el tratamiento a la tabla
+   BD: tratamientos (INSERT / UPDATE activo)
+   ===================================================== */
+function iniciarTratamientos() {
+    const formulario = $("#form-tratamiento");
+    if (!formulario) return;
+
+    const cuerpo = $(".tabla-datos tbody");
+    const buscador = $("#buscar-tratamiento");
+    const filtroCategoria = $("#filtro-categoria");
+
+    function filtrar() {
+        const texto = buscador.value.trim().toLowerCase();
+        const categoria = filtroCategoria.value;
+        let visibles = 0;
+        $$("tr", cuerpo).forEach((fila) => {
+            const nombre = fila.children[0].textContent.toLowerCase();
+            const cat = fila.children[1].textContent;
+            const coincide = nombre.includes(texto) && (categoria === "" || cat === categoria);
+            fila.hidden = !coincide;
+            if (coincide) visibles++;
+        });
+        $("#conteo-tratamientos").textContent = visibles + (visibles === 1 ? " tratamiento" : " tratamientos");
+    }
+    buscador.addEventListener("input", filtrar);
+    filtroCategoria.addEventListener("change", filtrar);
+
+    // Desactivar / Activar
+    cuerpo.addEventListener("click", (evento) => {
+        if (!evento.target.matches(".eliminar")) return;
+        const fila = evento.target.closest("tr");
+        const insignia = $(".badge", fila);
+        const activo = insignia.classList.contains("badge-activo");
+        insignia.textContent = activo ? "Inactivo" : "Activo";
+        insignia.classList.toggle("badge-activo", !activo);
+        insignia.classList.toggle("badge-inactivo", activo);
+        evento.target.textContent = activo ? "Activar" : "Desactivar";
+    });
+
+    // Validar y agregar
+    limpiarInvalidoAlEscribir(formulario);
+    formulario.addEventListener("submit", (evento) => {
+        evento.preventDefault();
+        const nombre = $("#t-nombre");
+        const categoria = $("#t-categoria");
+        const duracion = $("#t-duracion");
+        const precio = $("#t-precio");
+        const sesiones = $("#t-sesiones");
+
+        if (nombre.value.trim().length < 3) return marcarInvalido(formulario, nombre, "El nombre debe tener al menos 3 caracteres.");
+        if (categoria.value === "") return marcarInvalido(formulario, categoria, "Selecciona una categoría.");
+        if (!(Number(duracion.value) >= 5)) return marcarInvalido(formulario, duracion, "La duración mínima es de 5 minutos.");
+        if (precio.value === "" || Number(precio.value) < 0) return marcarInvalido(formulario, precio, "Escribe un precio base válido (no negativo).");
+        if (!(Number(sesiones.value) >= 1)) return marcarInvalido(formulario, sesiones, "Las sesiones recomendadas son mínimo 1.");
+
+        const activo = $("#t-activo").value === "1";
+        const fila = document.createElement("tr");
+        const datos = [
+            nombre.value.trim(),
+            categoria.selectedOptions[0].textContent,
+            $("#t-descripcion").value.trim() || "—",
+            duracion.value + " min",
+            formatoPesos(Number(precio.value)),
+        ];
+        datos.forEach((texto, i) => {
+            const td = document.createElement("td");
+            td.textContent = texto;
+            if (i === 4) td.className = "num";
+            fila.appendChild(td);
+        });
+        fila.insertAdjacentHTML("beforeend", `
+            <td><span class="badge ${activo ? "badge-activo" : "badge-inactivo"}">${activo ? "Activo" : "Inactivo"}</span></td>
+            <td class="acciones-tabla"><button class="editar" type="button">Editar</button><button class="eliminar" type="button">${activo ? "Desactivar" : "Activar"}</button></td>`);
+        cuerpo.appendChild(fila);
+
+        formulario.reset();
+        mostrarAviso(formulario, "Tratamiento agregado a la lista.", "exito");
+        filtrar();
+    });
+
+    // El botón "Nuevo" limpia avisos
+    formulario.addEventListener("reset", () => quitarAviso(formulario));
+
+    filtrar();
+}
+
 /* ---------- Arranque ---------- */
 document.addEventListener("DOMContentLoaded", () => {
     iniciarLogin();
     iniciarFacturacion();
     iniciarCitas();
+    iniciarTratamientos();
 });
