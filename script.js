@@ -373,17 +373,46 @@ function iniciarTratamientos() {
     buscador.addEventListener("input", filtrar);
     filtroCategoria.addEventListener("change", filtrar);
 
-    // Desactivar / Activar
+    // Desactivar: PATCH /api/tratamientos/{id}/desactivar
     cuerpo.addEventListener("click", (evento) => {
         if (!evento.target.matches(".eliminar")) return;
         const fila = evento.target.closest("tr");
-        const insignia = $(".badge", fila);
-        const activo = insignia.classList.contains("badge-activo");
-        insignia.textContent = activo ? "Inactivo" : "Activo";
-        insignia.classList.toggle("badge-activo", !activo);
-        insignia.classList.toggle("badge-inactivo", activo);
-        evento.target.textContent = activo ? "Activar" : "Desactivar";
+        api("/tratamientos/" + fila.dataset.id + "/desactivar", { method: "PATCH" })
+            .then(() => {
+                const insignia = $(".badge", fila);
+                insignia.textContent = "Inactivo";
+                insignia.classList.remove("badge-activo");
+                insignia.classList.add("badge-inactivo");
+                evento.target.disabled = true;
+                evento.target.textContent = "Desactivado";
+            })
+            .catch((error) => mostrarAviso(formulario, error.message));
     });
+
+    // Fila de la tabla a partir de lo que devuelve la API
+    function filaTratamiento(t) {
+        const fila = document.createElement("tr");
+        fila.dataset.id = t.idTratamiento;
+        [t.nombre, t.categoria ? t.categoria.nombre : "—", t.descripcion || "—", t.duracionMinutos + " min", pesosApi(t.precioBase)].forEach((texto, i) => {
+            const td = document.createElement("td");
+            td.textContent = texto;
+            if (i === 4) td.className = "num";
+            fila.appendChild(td);
+        });
+        fila.insertAdjacentHTML("beforeend", `
+            <td><span class="badge ${t.activo ? "badge-activo" : "badge-inactivo"}">${t.activo ? "Activo" : "Inactivo"}</span></td>
+            <td class="acciones-tabla"><button class="editar" type="button">Editar</button><button class="eliminar" type="button" ${t.activo ? "" : "disabled"}>${t.activo ? "Desactivar" : "Desactivado"}</button></td>`);
+        return fila;
+    }
+
+    // Al abrir la página: GET /api/tratamientos
+    api("/tratamientos")
+        .then((lista) => {
+            cuerpo.innerHTML = "";
+            lista.forEach((t) => cuerpo.appendChild(filaTratamiento(t)));
+            filtrar();
+        })
+        .catch(() => mostrarAviso(formulario, "No se pudo conectar con la API (¿está encendida en el puerto 8081?). Se muestran datos de ejemplo."));
 
     // Validar y agregar
     limpiarInvalidoAlEscribir(formulario);
@@ -401,29 +430,24 @@ function iniciarTratamientos() {
         if (precio.value === "" || Number(precio.value) < 0) return marcarInvalido(formulario, precio, "Escribe un precio base válido (no negativo).");
         if (!(Number(sesiones.value) >= 1)) return marcarInvalido(formulario, sesiones, "Las sesiones recomendadas son mínimo 1.");
 
-        const activo = $("#t-activo").value === "1";
-        const fila = document.createElement("tr");
-        const datos = [
-            nombre.value.trim(),
-            categoria.selectedOptions[0].textContent,
-            $("#t-descripcion").value.trim() || "—",
-            duracion.value + " min",
-            formatoPesos(Number(precio.value)),
-        ];
-        datos.forEach((texto, i) => {
-            const td = document.createElement("td");
-            td.textContent = texto;
-            if (i === 4) td.className = "num";
-            fila.appendChild(td);
-        });
-        fila.insertAdjacentHTML("beforeend", `
-            <td><span class="badge ${activo ? "badge-activo" : "badge-inactivo"}">${activo ? "Activo" : "Inactivo"}</span></td>
-            <td class="acciones-tabla"><button class="editar" type="button">Editar</button><button class="eliminar" type="button">${activo ? "Desactivar" : "Activar"}</button></td>`);
-        cuerpo.appendChild(fila);
-
-        formulario.reset();
-        mostrarAviso(formulario, "Tratamiento agregado a la lista.", "exito");
-        filtrar();
+        // POST /api/tratamientos
+        const datos = {
+            categoria: { idCategoria: Number(categoria.value) },
+            nombre: nombre.value.trim(),
+            descripcion: $("#t-descripcion").value.trim() || null,
+            duracionMinutos: Number(duracion.value),
+            precioBase: Number(precio.value),
+            numeroSesionesRecomendadas: Number(sesiones.value),
+            activo: $("#t-activo").value === "1",
+        };
+        api("/tratamientos", { method: "POST", body: datos })
+            .then((creado) => {
+                cuerpo.appendChild(filaTratamiento(creado));
+                formulario.reset();
+                mostrarAviso(formulario, "Tratamiento guardado en la base de datos.", "exito");
+                filtrar();
+            })
+            .catch((error) => mostrarAviso(formulario, error.message));
     });
 
     // El botón "Nuevo" limpia avisos
@@ -494,39 +518,66 @@ function iniciarPacientes() {
         if (telefono.value.trim() !== "" && !/^\d{7,15}$/.test(telefono.value.trim())) return marcarInvalido(formulario, telefono, "El teléfono debe tener entre 7 y 15 números.");
         if (!acepta.checked) return marcarInvalido(formulario, acepta, "Debe aceptarse el tratamiento de datos personales.");
 
-        // Evita registrar dos veces el mismo documento
-        const repetido = $$("tr", cuerpo).some((f) => f.children[1].textContent === documento.value.trim());
-        if (repetido) return marcarInvalido(formulario, documento, "Ya existe un paciente con ese documento.");
+        // POST /api/pacientes (la API valida documento repetido → 409)
+        const datos = {
+            tipoDocumento: tipoDoc.value,
+            numeroDocumento: documento.value.trim(),
+            nombres: nombres.value.trim(),
+            apellidos: apellidos.value.trim(),
+            fechaNacimiento: nacimiento.value,
+            sexo: $("#p-sexo").value || null,
+            telefono: telefono.value.trim() || null,
+            email: email.value.trim() || null,
+            direccion: $("#p-direccion").value.trim() || null,
+            ciudad: $("#p-ciudad").value.trim() || null,
+            contactoEmergenciaNombre: $("#p-emerg-nombre").value.trim() || null,
+            contactoEmergenciaTelefono: $("#p-emerg-telefono").value.trim() || null,
+            observaciones: $("#p-observaciones").value.trim() || null,
+            estado: $("#p-estado").value || "Activo",
+            aceptaTratamientoDatos: true,
+        };
+        api("/pacientes", { method: "POST", body: datos })
+            .then((creado) => {
+                cuerpo.prepend(filaPaciente(creado));
+                formulario.reset();
+                mostrarAviso(formulario, "Paciente guardado en la base de datos.", "exito");
+            })
+            .catch((error) => mostrarAviso(formulario, error.message));
+    });
 
+    // Eliminar: DELETE /api/pacientes/{id}
+    cuerpo.addEventListener("click", (evento) => {
+        if (!evento.target.matches(".eliminar") || !confirm("¿Eliminar este paciente?")) return;
+        const fila = evento.target.closest("tr");
+        api("/pacientes/" + fila.dataset.id, { method: "DELETE" })
+            .then(() => fila.remove())
+            .catch((error) => mostrarAviso(formulario, error.message));
+    });
+
+    // Construye una fila de la tabla con los datos que devuelve la API
+    function filaPaciente(p) {
         const fila = document.createElement("tr");
-        const hoy = new Date().toLocaleDateString("es-CO");
-        [
-            `${nombres.value.trim()} ${apellidos.value.trim()}`,
-            documento.value.trim(),
-            telefono.value.trim() || "—",
-            email.value.trim() || "—",
-            hoy,
-        ].forEach((texto) => {
+        fila.dataset.id = p.idPaciente;
+        const fecha = p.fechaRegistro ? new Date(p.fechaRegistro).toLocaleDateString("es-CO") : "—";
+        [`${p.nombres} ${p.apellidos}`, p.numeroDocumento, p.telefono || "—", p.email || "—", fecha].forEach((texto) => {
             const td = document.createElement("td");
             td.textContent = texto;
             fila.appendChild(td);
         });
-        const activo = $("#p-estado").value === "Activo";
+        const activo = p.estado === "Activo";
         fila.insertAdjacentHTML("beforeend", `
-            <td><span class="badge ${activo ? "badge-activo" : "badge-inactivo"}">${activo ? "Activo" : "Inactivo"}</span></td>
+            <td><span class="badge ${activo ? "badge-activo" : "badge-inactivo"}">${p.estado}</span></td>
             <td class="acciones-tabla"><button class="editar" type="button">Editar</button><button class="eliminar" type="button">Eliminar</button></td>`);
-        cuerpo.prepend(fila);
+        return fila;
+    }
 
-        formulario.reset();
-        mostrarAviso(formulario, "Paciente registrado correctamente.", "exito");
-    });
-
-    // Eliminar fila (con confirmación)
-    cuerpo.addEventListener("click", (evento) => {
-        if (evento.target.matches(".eliminar") && confirm("¿Eliminar este paciente de la lista?")) {
-            evento.target.closest("tr").remove();
-        }
-    });
+    // Al abrir la página: GET /api/pacientes
+    api("/pacientes")
+        .then((lista) => {
+            cuerpo.innerHTML = "";
+            lista.forEach((p) => cuerpo.appendChild(filaPaciente(p)));
+        })
+        .catch(() => mostrarAviso(formulario, "No se pudo conectar con la API (¿está encendida en el puerto 8081?). Se muestran datos de ejemplo."));
 
     formulario.addEventListener("reset", () => { quitarAviso(formulario); edad.value = ""; });
 }

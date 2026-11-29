@@ -1,4 +1,4 @@
-git status/* =====================================================
+/* =====================================================
    api.js – Conexión del front con la API REST de BellaSoft
    (Spring Boot, puerto 8081). Usa fetch() y devuelve JSON.
    ===================================================== */
