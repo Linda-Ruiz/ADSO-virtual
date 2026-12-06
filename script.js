@@ -81,6 +81,7 @@ function iniciarLogin() {
         if (password.length < 6) return mostrarError("La contraseña debe tener al menos 6 caracteres.", campoPassword);
 
         // Validaciones superadas: se continúa al panel principal
+        sessionStorage.setItem("usuario", email);
         window.location.href = "index.html";
     });
 
@@ -591,3 +592,228 @@ document.addEventListener("DOMContentLoaded", () => {
     iniciarPacientes();
 });
 
+
+/* =====================================================
+   EXTRAS DE LA ENTREGA (se agregan sin tocar los módulos anteriores)
+   6. Sesión y redirecciones   7. Modo sin API (arreglos)
+   8. Resumen de citas (arreglo)   9. Facturas emitidas (arreglo)
+   10. Reportes   11. Configuración
+   ===================================================== */
+
+/* ---------- 6. SESIÓN Y REDIRECCIONES ----------
+   Si no hay sesión se vuelve al inicio de sesión; "Cerrar sesión" borra la sesión y redirige. */
+function iniciarSesion() {
+    if (!$("#form-login") && !sessionStorage.getItem("usuario")) {
+        window.location.href = "inicio-sesion.html";
+        return;
+    }
+    $$(".cerrar-sesion").forEach((enlace) =>
+        enlace.addEventListener("click", (evento) => {
+            evento.preventDefault();
+            sessionStorage.removeItem("usuario");
+            window.location.href = "inicio-sesion.html";
+        })
+    );
+}
+
+/* ---------- 7. MODO SIN API ----------
+   Si la API (puerto 8081) está apagada, crear pacientes/tratamientos sigue funcionando
+   guardándolos en arreglos en memoria. Con la API encendida todo funciona como antes. */
+const pacientesLocal = [];
+const tratamientosLocal = [];
+
+function apiLocal(ruta, opciones, errorOriginal) {
+    const datos = opciones.body;
+    if (opciones.method === "POST" && ruta === "/pacientes") {
+        if (pacientesLocal.some((p) => p.numeroDocumento === datos.numeroDocumento)) {
+            throw new Error("Ya existe un paciente con ese documento.");
+        }
+        const nuevo = { idPaciente: "L" + Date.now(), ...datos, fechaRegistro: new Date().toISOString() };
+        pacientesLocal.push(nuevo);
+        return nuevo;
+    }
+    if (opciones.method === "POST" && ruta === "/tratamientos") {
+        if (tratamientosLocal.some((t) => t.nombre.toLowerCase() === datos.nombre.toLowerCase())) {
+            throw new Error("Ese tratamiento ya existe.");
+        }
+        const opcion = [...$("#t-categoria").options].find((o) => o.value === String(datos.categoria.idCategoria));
+        const nuevo = { idTratamiento: "L" + Date.now(), ...datos, categoria: { nombre: opcion ? opcion.textContent : "—" } };
+        tratamientosLocal.push(nuevo);
+        return nuevo;
+    }
+    if (opciones.method === "DELETE" || opciones.method === "PATCH") return null;
+    throw errorOriginal; // GET: se mantienen los datos de ejemplo de la página
+}
+
+if (typeof api === "function") {
+    const apiReal = api;
+    window.api = async function (ruta, opciones = {}) {
+        try {
+            return await apiReal(ruta, opciones);
+        } catch (error) {
+            if (error.name !== "TypeError") throw error; // error devuelto por la API: se muestra igual
+            return apiLocal(ruta, opciones, error);
+        }
+    };
+}
+
+/* ---------- 8. RESUMEN DE CITAS (arreglo + reduce) ---------- */
+function iniciarResumenCitas() {
+    const cuerpo = $("table.citas tbody");
+    if (!cuerpo || !$("#form-cita")) return;
+
+    const resumen = document.createElement("p");
+    resumen.className = "resumen-citas";
+    cuerpo.closest("table").before(resumen);
+
+    function actualizar() {
+        // Arreglo de objetos construido recorriendo la tabla
+        const citas = $$("tr", cuerpo).map((fila) => ({
+            paciente: fila.children[1].textContent.trim(),
+            tratamiento: fila.children[2].textContent.trim(),
+            estado: fila.children[3].textContent.trim(),
+        }));
+        // Conteo por estado con reduce
+        const porEstado = citas.reduce((acc, c) => {
+            acc[c.estado] = (acc[c.estado] || 0) + 1;
+            return acc;
+        }, {});
+        const detalle = Object.entries(porEstado).map(([estado, n]) => estado + ": " + n).join(" · ");
+        resumen.textContent = "Total de citas: " + citas.length + (detalle ? " · " + detalle : "");
+    }
+
+    cuerpo.addEventListener("click", () => setTimeout(actualizar, 0));
+    $("#form-cita").addEventListener("submit", () => setTimeout(actualizar, 0));
+    actualizar();
+}
+
+/* ---------- 9. FACTURAS EMITIDAS (arreglo + cálculo del total facturado) ---------- */
+function iniciarListaFacturas() {
+    const formulario = $("#form-factura");
+    if (!formulario) return;
+    const cuerpo = $(".table-card tbody");
+    const titulo = $(".table-card h3");
+    const aEntero = (texto) => Number(texto.replace(/\D/g, "")) || 0;
+
+    // Arreglo con las facturas que ya muestra la tabla
+    const facturas = $$("tr", cuerpo).map((fila) => ({
+        numero: fila.children[0].textContent.trim(),
+        estado: fila.children[5].textContent.trim(),
+        total: aEntero(fila.children[4].textContent),
+    }));
+
+    function mostrarTotal() {
+        const facturado = facturas.filter((f) => f.estado !== "Anulada").reduce((suma, f) => suma + f.total, 0);
+        titulo.textContent = `Facturas emitidas (${facturas.length}) · Total facturado: ${formatoPesos(facturado)}`;
+    }
+
+    // Se ejecuta después de la validación existente: solo actúa si la factura fue válida
+    formulario.addEventListener("submit", () => {
+        const aviso = $(".aviso", formulario);
+        if (!aviso || !aviso.classList.contains("aviso-exito")) return;
+
+        const numero = "F-" + String(facturas.length + 1).padStart(4, "0");
+        const [anio, mes, dia] = $("#f-fecha").value.split("-");
+        const estado = $("#f-estado").value;
+        const total = aEntero($("#resumen-total").textContent);
+        facturas.push({ numero, estado, total });
+
+        const fila = document.createElement("tr");
+        [numero, `${dia}/${mes}/${anio}`, $("#f-paciente").value.trim(), $("#f-metodo").value, formatoPesos(total)].forEach((texto, i) => {
+            const td = document.createElement("td");
+            td.textContent = texto;
+            if (i === 4) td.className = "num";
+            fila.appendChild(td);
+        });
+        const clase = estado === "Pagada" ? "badge-activo" : estado === "Anulada" ? "badge-inactivo" : "badge-pendiente";
+        fila.insertAdjacentHTML("beforeend", `
+            <td><span class="badge ${clase}">${estado}</span></td>
+            <td class="acciones-tabla"><button class="editar" type="button">Ver</button><button class="eliminar" type="button">Anular</button></td>`);
+        cuerpo.prepend(fila);
+
+        $("#f-numero").value = numero;
+        mostrarAviso(formulario, `Factura ${numero} guardada. Total a cobrar: ${formatoPesos(total)}.`, "exito");
+        mostrarTotal();
+    });
+    mostrarTotal();
+}
+
+/* ---------- 10. REPORTES: validar fechas y exportar CSV ---------- */
+function iniciarReportes() {
+    const formulario = $("#form-reporte");
+    if (!formulario) return;
+    const desde = $("#r-desde");
+    const hasta = $("#r-hasta");
+
+    limpiarInvalidoAlEscribir(formulario);
+    formulario.addEventListener("submit", (evento) => {
+        evento.preventDefault();
+        if (desde.value && hasta.value && hasta.value < desde.value) {
+            return marcarInvalido(formulario, hasta, "La fecha final no puede ser anterior a la inicial.");
+        }
+        $$(".invalido", formulario).forEach((c) => c.classList.remove("invalido"));
+        mostrarAviso(formulario, "Reporte generado" + (desde.value ? " desde " + desde.value : "") + (hasta.value ? " hasta " + hasta.value : "") + ".", "exito");
+    });
+
+    // Exportar CSV con los datos de las barras (arreglo de filas)
+    $(".nuevo", formulario).addEventListener("click", () => {
+        const filas = [["Concepto", "Valor"], ...$$(".barra-fila").map((f) => [$(".barra-etiqueta", f).textContent, $(".barra-valor", f).textContent])];
+        const csv = filas.map((f) => f.map((c) => '"' + c.replace(/"/g, '""') + '"').join(",")).join("\n");
+        const enlace = document.createElement("a");
+        enlace.href = URL.createObjectURL(new Blob(["\ufeff" + csv], { type: "text/csv;charset=utf-8" }));
+        enlace.download = "reporte-bellasoft.csv";
+        enlace.click();
+        URL.revokeObjectURL(enlace.href);
+    });
+}
+
+/* ---------- 11. CONFIGURACIÓN: validar usuario y rol ---------- */
+function iniciarConfiguracion() {
+    const formUsuario = $("#form-usuario");
+    const formRol = $("#form-rol");
+    if (!formUsuario || !formRol) return;
+    const regexEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+    limpiarInvalidoAlEscribir(formUsuario);
+    formUsuario.addEventListener("submit", (evento) => {
+        evento.preventDefault();
+        const nombres = $("#u-nombres");
+        const apellidos = $("#u-apellidos");
+        const email = $("#u-email");
+        const rol = $("#u-rol");
+        const password = $("#u-password");
+
+        if (nombres.value.trim() === "") return marcarInvalido(formUsuario, nombres, "Escribe los nombres del usuario.");
+        if (apellidos.value.trim() === "") return marcarInvalido(formUsuario, apellidos, "Escribe los apellidos del usuario.");
+        if (!regexEmail.test(email.value.trim())) return marcarInvalido(formUsuario, email, "El correo no tiene un formato válido.");
+        if (rol.value === "") return marcarInvalido(formUsuario, rol, "Selecciona un rol.");
+        if (password.value.length < 8) return marcarInvalido(formUsuario, password, "La contraseña debe tener mínimo 8 caracteres.");
+
+        $$(".invalido", formUsuario).forEach((c) => c.classList.remove("invalido"));
+        mostrarAviso(formUsuario, "Usuario válido. Listo para guardar.", "exito");
+    });
+    formUsuario.addEventListener("reset", () => quitarAviso(formUsuario));
+
+    // Roles: el nombre es obligatorio y no puede repetirse (se compara contra un arreglo)
+    limpiarInvalidoAlEscribir(formRol);
+    formRol.addEventListener("submit", (evento) => {
+        evento.preventDefault();
+        const nombre = $("#rol-nombre");
+        const existentes = $$(".tabla-datos")[1] ? $$("tbody tr", $$(".tabla-datos")[1]).map((f) => f.children[0].textContent.trim().toLowerCase()) : [];
+
+        if (nombre.value.trim() === "") return marcarInvalido(formRol, nombre, "Escribe el nombre del rol.");
+        if (existentes.includes(nombre.value.trim().toLowerCase())) return marcarInvalido(formRol, nombre, "Ese rol ya existe.");
+
+        $$(".invalido", formRol).forEach((c) => c.classList.remove("invalido"));
+        mostrarAviso(formRol, "Rol válido. Listo para guardar.", "exito");
+    });
+    formRol.addEventListener("reset", () => quitarAviso(formRol));
+}
+
+document.addEventListener("DOMContentLoaded", () => {
+    iniciarSesion();
+    iniciarResumenCitas();
+    iniciarListaFacturas();
+    iniciarReportes();
+    iniciarConfiguracion();
+});
