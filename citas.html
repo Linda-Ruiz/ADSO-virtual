@@ -110,19 +110,18 @@
      4. CALENDARIO MENSUAL
      BD: días con cita: SELECT DISTINCT fecha FROM citas WHERE MONTH(fecha)=?
      ===================================================== -->
-          <p class="section-title">Calendario Julio</p>
-          <div class="calendar">
-            <p class="month">JULIO</p>
+          <p class="section-title">Calendario de citas</p>
+          <div class="calendar" id="calendario-citas">
+            <div class="calendar-navegacion">
+              <button type="button" id="mes-anterior" aria-label="Mes anterior">‹</button>
+              <p class="month" id="mes-calendario" aria-live="polite"></p>
+              <button type="button" id="mes-siguiente" aria-label="Mes siguiente">›</button>
+            </div>
             <table>
               <thead><tr><th>Lu</th><th>Ma</th><th>Mi</th><th>Ju</th><th>Vi</th><th>Sa</th><th>Do</th></tr></thead>
-              <tbody>
-              <tr><td></td><td></td><td><span class="day">1</span></td><td><span class="day">2</span></td><td><span class="day">3</span></td><td><span class="day">4</span></td><td><span class="day">5</span></td></tr>
-              <tr><td><span class="day">6</span></td><td><span class="day">7</span></td><td><span class="day">8</span></td><td><span class="day">9</span></td><td><span class="day">10</span></td><td><span class="day">11</span></td><td><span class="day">12</span></td></tr>
-              <tr><td><span class="day">13</span></td><td><span class="day">14</span></td><td><span class="day">15</span></td><td><span class="day">16</span></td><td><span class="day">17</span></td><td><span class="day highlight">18</span></td><td><span class="day selected">19</span></td></tr>
-              <tr><td><span class="day">20</span></td><td><span class="day">21</span></td><td><span class="day">22</span></td><td><span class="day">23</span></td><td><span class="day">24</span></td><td><span class="day highlight">25</span></td><td><span class="day highlight">26</span></td></tr>
-              <tr><td><span class="day">27</span></td><td><span class="day">28</span></td><td><span class="day">29</span></td><td><span class="day">30</span></td><td><span class="day">31</span></td><td></td><td></td></tr>
-              </tbody>
+              <tbody id="dias-calendario"></tbody>
             </table>
+            <p class="ayuda-calendario">Selecciona un día para consultar o agendar citas.</p>
           </div>
         </div>
 
@@ -200,6 +199,80 @@
 
 <!-- Lógica de la página: validaciones, filtros y eventos (script.js) -->
 <script src="script.js"></script>
+
+<!-- Respaldo del calendario: evita que quede vacío si falla la inicialización general de script.js. -->
+<script>
+  document.addEventListener("DOMContentLoaded", () => {
+    const calendario = document.querySelector("#calendario-citas");
+    const cuerpo = document.querySelector("#dias-calendario");
+    const titulo = document.querySelector("#mes-calendario");
+    const anterior = document.querySelector("#mes-anterior");
+    const siguiente = document.querySelector("#mes-siguiente");
+    if (!calendario || !cuerpo || !titulo || !anterior || !siguiente || cuerpo.children.length) return;
+
+    let mesVisible = new Date();
+    mesVisible = new Date(mesVisible.getFullYear(), mesVisible.getMonth(), 1);
+    let seleccionado = new Date();
+    seleccionado = new Date(seleccionado.getFullYear(), seleccionado.getMonth(), seleccionado.getDate());
+    const dos = (n) => String(n).padStart(2, "0");
+    const fechaISO = (y, m, d) => `${y}-${dos(m + 1)}-${dos(d)}`;
+
+    function dibujarMes() {
+      const anio = mesVisible.getFullYear();
+      const mes = mesVisible.getMonth();
+      titulo.textContent = new Intl.DateTimeFormat("es-CO", { month: "long", year: "numeric" }).format(mesVisible).toUpperCase();
+      cuerpo.innerHTML = "";
+      const primerDia = (new Date(anio, mes, 1).getDay() + 6) % 7;
+      const totalDias = new Date(anio, mes + 1, 0).getDate();
+      let fila = document.createElement("tr");
+      for (let i = 0; i < primerDia; i++) fila.appendChild(document.createElement("td"));
+      for (let dia = 1; dia <= totalDias; dia++) {
+        if (fila.children.length === 7) {
+          cuerpo.appendChild(fila);
+          fila = document.createElement("tr");
+        }
+        const celda = document.createElement("td");
+        const boton = document.createElement("button");
+        const fecha = fechaISO(anio, mes, dia);
+        boton.type = "button";
+        boton.className = "day";
+        boton.textContent = dia;
+        boton.dataset.fecha = fecha;
+        boton.setAttribute("aria-label", `Seleccionar ${dia} de ${titulo.textContent}`);
+        if (fecha === fechaISO(seleccionado.getFullYear(), seleccionado.getMonth(), seleccionado.getDate())) {
+          boton.classList.add("selected");
+          boton.setAttribute("aria-pressed", "true");
+        } else {
+          boton.setAttribute("aria-pressed", "false");
+        }
+        celda.appendChild(boton);
+        fila.appendChild(celda);
+      }
+      while (fila.children.length < 7) fila.appendChild(document.createElement("td"));
+      cuerpo.appendChild(fila);
+    }
+
+    anterior.addEventListener("click", () => {
+      mesVisible = new Date(mesVisible.getFullYear(), mesVisible.getMonth() - 1, 1);
+      dibujarMes();
+    });
+    siguiente.addEventListener("click", () => {
+      mesVisible = new Date(mesVisible.getFullYear(), mesVisible.getMonth() + 1, 1);
+      dibujarMes();
+    });
+    calendario.addEventListener("click", (evento) => {
+      const boton = evento.target.closest("button.day");
+      if (!boton) return;
+      const [y, m, d] = boton.dataset.fecha.split("-").map(Number);
+      seleccionado = new Date(y, m - 1, d);
+      const campoFecha = document.querySelector("#fecha");
+      if (campoFecha) campoFecha.value = boton.dataset.fecha;
+      dibujarMes();
+    });
+    dibujarMes();
+  });
+</script>
+
 
 </body>
 </html>

@@ -1,8 +1,8 @@
 /* =====================================================
    api.js – Conexión del front con la API REST de BellaSoft
-   (Spring Boot, puerto 8081). Usa fetch() y devuelve JSON.
+   (Spring Boot, puerto 8080). Usa fetch() y devuelve JSON.
    ===================================================== */
-const API_URL = "http://localhost:8081/api";
+const API_URL = "http://localhost:8080/api";
 
 async function api(ruta, opciones = {}) {
     const respuesta = await fetch(API_URL + ruta, {

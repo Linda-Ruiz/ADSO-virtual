@@ -232,6 +232,8 @@ function iniciarCitas() {
 
     function crearFila(datos) {
         const tr = document.createElement("tr");
+        tr.dataset.fecha = datos.fecha || "";
+        tr.dataset.profesional = datos.profesional || "";
         tr.append(
             crearCelda(`${datos.inicio} – ${datos.fin}`),
             crearCelda(datos.paciente),
@@ -277,7 +279,14 @@ function iniciarCitas() {
             paciente: paciente.value.trim(),
             tratamiento: textoSeleccionado(tratamiento),
             estado: estado.value,
+            fecha: fecha.value,
+            profesional: profesional.value,
         });
+
+        // Mantener sincronizados el formulario y el día activo del calendario.
+        const [anioCita, mesCita, diaCita] = fecha.value.split("-").map(Number);
+        fechaSeleccionada = new Date(anioCita, mesCita - 1, diaCita);
+        mesMostrado = new Date(anioCita, mesCita - 1, 1);
 
         if (filaEnEdicion) {
             filaEnEdicion.replaceWith(nueva);
@@ -288,6 +297,7 @@ function iniciarCitas() {
         }
         limpiarFormulario();
         $$(".invalido", formulario).forEach((c) => c.classList.remove("invalido"));
+        actualizarCalendario();
         aplicarFiltro();
     });
 
@@ -316,6 +326,15 @@ function iniciarCitas() {
             $("#hora-inicio").value = inicio;
             $("#hora-fin").value = fin;
             $("#estado").value = estadoTxt;
+            $("#fecha").value = fila.dataset.fecha || "";
+            $("#profesional").value = fila.dataset.profesional || "";
+            if (fila.dataset.fecha) {
+                const [anio, mes, dia] = fila.dataset.fecha.split("-").map(Number);
+                fechaSeleccionada = new Date(anio, mes - 1, dia);
+                mesMostrado = new Date(anio, mes - 1, 1);
+                actualizarCalendario();
+                aplicarFiltro();
+            }
             filaEnEdicion = fila;
             botonEnviar.textContent = "Guardar cambios";
             mostrarAviso(formulario, "Editando cita de " + pacienteTxt + ". Completa fecha y profesional y guarda.", "exito");
@@ -323,24 +342,114 @@ function iniciarCitas() {
         }
     });
 
-    // Filtro por estado
+    // CALENDARIO FUNCIONAL: genera el mes real, permite navegar y filtra por fecha.
+    const calendario = $("#calendario-citas");
+    const cuerpoCalendario = $("#dias-calendario");
+    const tituloMes = $("#mes-calendario");
+    const tituloCitas = $(".section-title", $(".lower").lastElementChild);
+    let fechaSeleccionada = new Date();
+    fechaSeleccionada.setHours(0, 0, 0, 0);
+    let mesMostrado = new Date(fechaSeleccionada.getFullYear(), fechaSeleccionada.getMonth(), 1);
+
+    // Las citas de ejemplo se muestran inicialmente en el día actual.
+    // Las citas nuevas guardan su fecha real en data-fecha.
+    $$("tr", cuerpo).forEach((fila) => {
+        if (!fila.dataset.fecha) fila.dataset.fecha = hoyTexto;
+    });
+
+    const fechaISO = (anio, mes, dia) =>
+        `${anio}-${String(mes + 1).padStart(2, "0")}-${String(dia).padStart(2, "0")}`;
+
+    function actualizarCalendario() {
+        const anio = mesMostrado.getFullYear();
+        const mes = mesMostrado.getMonth();
+        tituloMes.textContent = new Intl.DateTimeFormat("es-CO", {
+            month: "long", year: "numeric"
+        }).format(mesMostrado).toUpperCase();
+
+        const primerDia = new Date(anio, mes, 1);
+        const desplazamiento = (primerDia.getDay() + 6) % 7; // lunes = primera columna
+        const diasMes = new Date(anio, mes + 1, 0).getDate();
+        const citasConFecha = new Set(
+            $$("tr", cuerpo).map((fila) => fila.dataset.fecha).filter(Boolean)
+        );
+
+        cuerpoCalendario.innerHTML = "";
+        let semana = document.createElement("tr");
+
+        for (let i = 0; i < desplazamiento; i++) semana.appendChild(document.createElement("td"));
+
+        for (let dia = 1; dia <= diasMes; dia++) {
+            if (semana.children.length === 7) {
+                cuerpoCalendario.appendChild(semana);
+                semana = document.createElement("tr");
+            }
+
+            const td = document.createElement("td");
+            const boton = document.createElement("button");
+            const fechaDia = fechaISO(anio, mes, dia);
+            boton.type = "button";
+            boton.className = "day";
+            boton.textContent = dia;
+            boton.dataset.fecha = fechaDia;
+            boton.setAttribute("aria-label", `Seleccionar ${dia} de ${tituloMes.textContent}`);
+            if (citasConFecha.has(fechaDia)) boton.classList.add("highlight");
+            if (fechaDia === fechaISO(fechaSeleccionada.getFullYear(), fechaSeleccionada.getMonth(), fechaSeleccionada.getDate())) {
+                boton.classList.add("selected");
+                boton.setAttribute("aria-pressed", "true");
+            } else {
+                boton.setAttribute("aria-pressed", "false");
+            }
+            td.appendChild(boton);
+            semana.appendChild(td);
+        }
+
+        while (semana.children.length < 7) semana.appendChild(document.createElement("td"));
+        cuerpoCalendario.appendChild(semana);
+    }
+
     function aplicarFiltro() {
-        if (!filtro) return;
-        const elegido = filtro.value;
+        const estadoElegido = filtro ? filtro.value : "";
+        const fechaElegida = fechaISO(fechaSeleccionada.getFullYear(), fechaSeleccionada.getMonth(), fechaSeleccionada.getDate());
         $$("tr", cuerpo).forEach((fila) => {
             const estado = fila.children[3].textContent.trim();
-            fila.hidden = elegido !== "" && estado !== elegido;
+            const coincideFecha = fila.dataset.fecha === fechaElegida;
+            const coincideEstado = estadoElegido === "" || estado === estadoElegido;
+            fila.hidden = !(coincideFecha && coincideEstado);
         });
+        if (tituloCitas) {
+            const fechaBonita = new Intl.DateTimeFormat("es-CO", {
+                day: "2-digit", month: "long", year: "numeric"
+            }).format(fechaSeleccionada);
+            tituloCitas.textContent = "Citas programadas · " + fechaBonita;
+        }
     }
-    if (filtro) filtro.addEventListener("change", aplicarFiltro);
 
-    // Calendario: al hacer clic se selecciona el día
-    $(".calendar tbody").addEventListener("click", (evento) => {
-        const dia = evento.target.closest(".day");
-        if (!dia) return;
-        $$(".calendar .day.selected").forEach((d) => d.classList.remove("selected"));
-        dia.classList.add("selected");
+    $("#mes-anterior").addEventListener("click", () => {
+        mesMostrado.setMonth(mesMostrado.getMonth() - 1);
+        actualizarCalendario();
     });
+    $("#mes-siguiente").addEventListener("click", () => {
+        mesMostrado.setMonth(mesMostrado.getMonth() + 1);
+        actualizarCalendario();
+    });
+
+    calendario.addEventListener("click", (evento) => {
+        const dia = evento.target.closest("button.day");
+        if (!dia) return;
+        const [anio, mes, diaMes] = dia.dataset.fecha.split("-").map(Number);
+        fechaSeleccionada = new Date(anio, mes - 1, diaMes);
+        fechaSeleccionada.setHours(0, 0, 0, 0);
+        $("#fecha").value = dia.dataset.fecha;
+        actualizarCalendario();
+        aplicarFiltro();
+    });
+
+    // Al agendar o editar, la cita queda asociada al día seleccionado.
+    // El filtro por estado y el filtro por fecha se aplican juntos.
+    actualizarCalendario();
+    aplicarFiltro();
+    if (filtro) filtro.addEventListener("change", aplicarFiltro);
 }
 
 /* =====================================================
@@ -583,14 +692,7 @@ function iniciarPacientes() {
     formulario.addEventListener("reset", () => { quitarAviso(formulario); edad.value = ""; });
 }
 
-/* ---------- Arranque ---------- */
-document.addEventListener("DOMContentLoaded", () => {
-    iniciarLogin();
-    iniciarFacturacion();
-    iniciarCitas();
-    iniciarTratamientos();
-    iniciarPacientes();
-});
+/* El arranque único de todos los módulos está al final del archivo. */
 
 
 /* =====================================================
@@ -811,6 +913,12 @@ function iniciarConfiguracion() {
 }
 
 document.addEventListener("DOMContentLoaded", () => {
+    iniciarLogin();
+    iniciarFacturacion();
+    iniciarCitas();
+    iniciarTratamientos();
+    iniciarPacientes();
+
     iniciarSesion();
     iniciarResumenCitas();
     iniciarListaFacturas();

@@ -20,3 +20,15 @@ manipulación del DOM (`createElement`, `classList`, `textContent`).
 
 ## Convención de commits
 `tipo(módulo): descripción corta en infinitivo` — tipos usados: `feat`, `fix`, `style`, `docs`, `refactor`.
+
+## Extras de la entrega
+| Requisito | Dónde |
+|---|---|
+| Redirecciones `window.location.href` | Login → panel, páginas sin sesión → login, "Cerrar sesión" |
+| Arreglos | Citas (resumen por estado), Facturas (total facturado), modo sin API (`pacientesLocal`, `tratamientosLocal`) |
+| Filtros | Citas por estado, tratamientos por nombre/categoría, pacientes por nombre/documento |
+| Cálculos | Facturación (cantidad × precio, descuento, total), total facturado, conteo de citas |
+| Reportes | Validación de fechas y exportación a CSV |
+| Configuración | Validación de usuario y rol (sin duplicados) |
+
+Si la API de Spring Boot (puerto 8081) está apagada, crear pacientes y tratamientos funciona igual en memoria.

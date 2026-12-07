@@ -1220,9 +1220,9 @@ a:focus-visible {
 }
 
 /* Permisos que no existen en la BD (matriz de configuración) */    q
-.matriz-permisos .no-aplica {
-    color: #94a3b8;
-}
+                                                                    .matriz-permisos .no-aplica {
+                                                                        color: #94a3b8;
+                                                                    }
 
 /* Anchos de las barras de reportes (antes eran estilos en línea) */
 .ancho-100 { width: 100%; }
@@ -1293,4 +1293,58 @@ a:focus-visible {
 
 tr[hidden] {
     display: none;
+}
+
+
+/* Calendario mensual interactivo de la pantalla Citas */
+.calendar-navegacion {
+    display: grid;
+    grid-template-columns: 32px 1fr 32px;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 8px;
+}
+.calendar-navegacion .month {
+    margin: 0;
+}
+.calendar-navegacion button {
+    border: 1px solid #fda4af;
+    background: #fff1f2;
+    color: #9f1239;
+    border-radius: 7px;
+    height: 30px;
+    font-size: 20px;
+    line-height: 1;
+    cursor: pointer;
+}
+.calendar-navegacion button:hover {
+    background: #ffe4e6;
+}
+.calendar .day {
+    border: 0;
+    background: transparent;
+    font: inherit;
+    cursor: pointer;
+    padding: 0;
+}
+.calendar .day.highlight {
+    background: #fff1f2;
+    color: #e11d48;
+    font-weight: 700;
+}
+.calendar .day.selected {
+    background: #fda4af;
+    color: #fff;
+    font-weight: 700;
+}
+.calendar .day:focus-visible,
+.calendar-navegacion button:focus-visible {
+    outline: 2px solid #fb7185;
+    outline-offset: 2px;
+}
+.ayuda-calendario {
+    margin: 10px 0 0;
+    color: #94a3b8;
+    font-size: 11px;
+    text-align: center;
 }
